@@ -1,4 +1,4 @@
-"""PR Viewer MCP server package."""
+"""Devflow MCP server package."""
 
 __all__ = ["__version__"]
 

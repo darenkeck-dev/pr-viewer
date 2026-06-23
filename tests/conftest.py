@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pr_viewer_mcp.visualizer import get_visualizer, register_visualizer
+from devflow_mcp.visualizer import get_visualizer, register_visualizer
 
 PROJECT_ROOT = Path(__file__).parent.parent
 SETUP_SCRIPT = PROJECT_ROOT / "scripts" / "setup-toy-repo.sh"

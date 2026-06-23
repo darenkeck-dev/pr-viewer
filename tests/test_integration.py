@@ -8,7 +8,7 @@ The FakeVisualizer immediately writes a result so the blocking poll loop exits
 without any real wall-clock delay.
 
 Manual equivalent with mcp dev (see README.md):
-    uv run mcp dev src/pr_viewer_mcp/server.py
+    uv run mcp dev src/devflow_mcp/server.py
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from pr_viewer_mcp.server import mcp
-from pr_viewer_mcp.visualizer import register_visualizer
+from devflow_mcp.server import mcp
+from devflow_mcp.visualizer import register_visualizer
 
 
 class FakeVisualizer:

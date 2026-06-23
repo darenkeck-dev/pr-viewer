@@ -1,7 +1,7 @@
-# PR Viewer MCP Server
+# Dev MCP Server
 
-MCP server for PR review workflows. Launches a diff visualizer against a git repo
-and returns `"accepted"` or `"rejected"` when the user is done.
+MCP server for local development workflows. Tools for branching and diff review,
+designed to be called by AI coding assistants.
 
 ## Setup
 
@@ -14,9 +14,21 @@ uv sync --group dev
 | Tool | Description |
 |---|---|
 | `health_check` | Confirms the server is reachable. |
-| `open_review` | Starts the configured visualizer and blocks until the user accepts or rejects. |
+| `open_branch` | Checks the working tree is clean, then creates a new branch. |
+| `open_review` | Launches a diff visualizer and blocks until the user accepts or rejects. |
 
-`open_review` parameters:
+### `open_branch`
+
+| Parameter | Default | Description |
+|---|---|---|
+| `repo_path` | — | Absolute path to a git repo. |
+| `branch_name` | — | Name for the new branch. |
+| `base_ref` | `main` | Ref to branch from. |
+
+Returns `"Created branch '<name>' from <base_ref>"` on success, or an error
+string describing why it failed (dirty tree, branch already exists, bad ref).
+
+### `open_review`
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -24,12 +36,13 @@ uv sync --group dev
 | `base_ref` | `main` | The base git ref (e.g. `main`, `origin/main`). |
 | `head_ref` | `HEAD` | The head ref to diff against base (branch name, commit SHA, etc.). |
 
-Returns `"accepted"` or `"rejected"` as a string.
+Blocks until the user finishes reviewing. Returns `"accepted"` or `"rejected"`.
 
 ## Wiring in a visualizer
 
-Create a shell script that receives the repo context via env vars and writes the
-review decision to `$RESULT_PATH` when the user is done:
+Create a shell script that receives the repo context via env vars, launches the
+visualizer, captures the user's decision, and signals the result back to the
+server via the provided IPC path:
 
 ```bash
 #!/usr/bin/env bash
@@ -37,44 +50,60 @@ review decision to `$RESULT_PATH` when the user is done:
 #   REPO_PATH   – absolute path to the git repo
 #   BASE_REF    – base ref (e.g. main)
 #   HEAD_REF    – head ref (e.g. feature/add-greet)
-#   RESULT_PATH – path this script must write "accepted" or "rejected" to
+#   RESULT_PATH – IPC path the script writes "accepted" or "rejected" to
 
-# launch your visualizer here, then write the result
+# launch your visualizer, capture the decision, then signal the result:
 echo "accepted" > "$RESULT_PATH"
 ```
 
 The default visualizer (`scripts/launch-octorus.sh`) opens octorus in a new
-Terminal.app window and prompts accept/reject after the user quits.
+terminal window and prompts accept/reject after the user quits.
 
-## Connecting Claude Code
+## Connecting to AI coding assistants
 
-Add to `~/.claude/mcp.json` (global, available in every repo):
+### Claude Code
+
+Add to `~/.claude/mcp.json` (global) or `.mcp.json` at a project root:
 
 ```json
 {
   "mcpServers": {
-    "pr-viewer": {
+    "devflow": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/pr-viewer", "pr-viewer-mcp"]
+      "args": ["run", "--directory", "/path/to/pr-viewer", "devflow-mcp"]
     }
   }
 }
 ```
 
-Or scope it to one repo by placing the same block in `.mcp.json` at the project root.
+### OpenCode
 
-Because `open_review` **blocks until you finish reviewing**, Claude can act on
-the result in the same turn. Useful prompts:
+```bash
+opencode mcp add pr-viewer
+```
+
+Follow the prompts: choose **stdio**, set command to `uv`, args to
+`run --directory /path/to/pr-viewer devflow-mcp`. This writes to
+`~/.config/opencode/opencode.jsonc`.
+
+### Codex
+
+```bash
+codex mcp add pr-viewer -- uv run --directory /path/to/pr-viewer devflow-mcp
+```
+
+This writes to `~/.codex/config.toml`.
+
+### Example prompts
+
+```
+Create a branch called feature/add-login in /path/to/repo from main.
+```
 
 ```
 Open a review of feature/add-greet in /path/to/repo against main.
 If it's accepted, merge it with `gh pr merge --merge`.
 If it's rejected, post a comment explaining what needs to change.
-```
-
-```
-Review the diff between main and HEAD in the current repo.
-Summarize what changed and wait for my decision before doing anything.
 ```
 
 ## Manual end-to-end test with a toy repo
@@ -95,14 +124,25 @@ To remove it when done:
 ### 2. Start the MCP inspector
 
 ```bash
-uv run mcp dev src/pr_viewer_mcp/server.py
+uv run mcp dev src/devflow_mcp/server.py
 ```
 
 Open the inspector URL printed in the terminal (default: `http://localhost:5173`).
 
-### 3. Call open_review
+### 3. Test open_branch
 
-In the MCP inspector, select the **open_review** tool and fill in:
+In the MCP inspector, select **open_branch** and fill in:
+
+```json
+{
+  "repo_path": "<absolute-path-to-project>/toy-repo",
+  "branch_name": "test-branch"
+}
+```
+
+### 4. Test open_review
+
+Select **open_review** and fill in:
 
 ```json
 {
@@ -112,24 +152,11 @@ In the MCP inspector, select the **open_review** tool and fill in:
 }
 ```
 
-The tool blocks — the inspector shows a spinner until the result file is written.
-
-### 4. Complete the review
-
-Either review in octorus (a Terminal.app window opens) and answer the accept/reject
-prompt, or write the result directly from another terminal:
-
-```bash
-# find the path in the server logs, then:
-echo "accepted" > /tmp/tmp<hash>.review_result
-```
-
-The tool returns `"accepted"` or `"rejected"` and the inspector shows the result.
+The tool blocks — the inspector shows a spinner until the review is complete.
+A terminal window opens automatically; answer the accept/reject prompt when you
+quit octorus.
 
 ## Programmatic use
-
-For pipelines that don't use Claude, `open_review` is still a regular blocking MCP
-tool call:
 
 ```python
 import asyncio
@@ -139,18 +166,21 @@ from mcp.client.session import ClientSession
 async def main() -> None:
     server = StdioServerParameters(
         command="uv",
-        args=["run", "--directory", "/path/to/pr-viewer", "pr-viewer-mcp"],
+        args=["run", "--directory", "/path/to/pr-viewer", "devflow-mcp"],
     )
     async with stdio_client(server) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
+            await session.call_tool("open_branch", {
+                "repo_path": "/path/to/repo",
+                "branch_name": "feature/my-feature",
+            })
             result = await session.call_tool("open_review", {
                 "repo_path": "/path/to/repo",
                 "base_ref": "main",
-                "head_ref": "feature/my-branch",
+                "head_ref": "feature/my-feature",
             })
-            decision = result.content[0].text  # "accepted" or "rejected"
-            print(decision)
+            print(result.content[0].text)  # "accepted" or "rejected"
 
 asyncio.run(main())
 ```
@@ -160,7 +190,3 @@ asyncio.run(main())
 ```bash
 uv run pytest
 ```
-
-The integration tests (`tests/test_integration.py`) run the server in-process via
-`mcp.shared.memory` with a `FakeVisualizer` that writes the result immediately,
-confirming that `open_review` returns the correct string.

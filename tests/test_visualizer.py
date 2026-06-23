@@ -5,14 +5,14 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from pr_viewer_mcp.visualizer import ScriptVisualizer, get_visualizer, register_visualizer
+from devflow_mcp.visualizer import ScriptVisualizer, get_visualizer, register_visualizer
 
 
 def test_script_visualizer_passes_env_vars(tmp_path: Path) -> None:
     result_path = tmp_path / "result"
     v = ScriptVisualizer(start_cmd="echo noop")
 
-    with patch("pr_viewer_mcp.visualizer.subprocess.Popen") as mock_popen:
+    with patch("devflow_mcp.visualizer.subprocess.Popen") as mock_popen:
         v.start("/my/repo", "main", "feature/x", result_path)
 
     _, kwargs = mock_popen.call_args
@@ -26,7 +26,7 @@ def test_script_visualizer_passes_env_vars(tmp_path: Path) -> None:
 def test_script_visualizer_splits_command(tmp_path: Path) -> None:
     v = ScriptVisualizer(start_cmd="bash /path/to/launch.sh --flag")
 
-    with patch("pr_viewer_mcp.visualizer.subprocess.Popen") as mock_popen:
+    with patch("devflow_mcp.visualizer.subprocess.Popen") as mock_popen:
         v.start("/repo", "main", "HEAD", tmp_path / "result")
 
     args, _ = mock_popen.call_args
